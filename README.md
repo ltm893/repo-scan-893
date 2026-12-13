@@ -65,6 +65,12 @@ These are flagged from an assignment. The matched text is not published.
 - An API key or client secret inside `amplifyconfiguration.json` or `aws-exports.js`. The file itself is allowed, and public Amplify endpoints are allowed
 - An OCI `AUTH_TOKEN`, `OCI_AUTH_TOKEN`, `CUSTOMER_SECRET_KEY`, or OCIR password. Placeholders and values ending in `.example` are allowed
 
+### Wave 4: entropy
+
+This runs after the other checks. A line that already matched is not flagged again. The matched text is not published.
+
+- A value assigned to a name containing `password`, `secret`, `token`, `api_key`, `bearer`, or `passphrase`, when the value is at least 20 characters and its Shannon entropy is at least 4 bits per character. UUIDs, placeholders, and lockfiles are allowed. An OCI key passphrase is included when the name says `passphrase`
+
 ## Notification
 
 Subscribe an email address to the `repo-scan-893` SNS topic. Keep the address

@@ -248,6 +248,37 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(kinds("notes.txt", f"GITHUB_AUTH_TOKEN={oci_token}"), [])
         self.assertEqual(kinds("notes.txt", f"OCIR_USERNAME={oci_token}"), [])
 
+    def test_high_entropy_runs_after_other_kinds(self):
+        secret = "kQ7" + "mN3" + "pL9" + "xR2" + "wT8" + "vY4" + "zH6"
+        named_key = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij0123"
+        self.assertGreaterEqual(len(secret), 20)
+        self.assertEqual(kinds("app.py", f"db_password={secret}"), ["high_entropy_secret"])
+        self.assertEqual(kinds("app.py", f"oci_key_passphrase={secret}"), ["high_entropy_secret"])
+        self.assertEqual(kinds("app.py", f"apiKey={secret}"), ["high_entropy_secret"])
+        self.assertEqual(
+            json.dumps(kinds("app.py", f"db_password={secret}")),
+            '["high_entropy_secret"]',
+        )
+        self.assertNotIn(secret, json.dumps(kinds("app.py", f"db_password={secret}")))
+        self.assertEqual(kinds("app.py", f"db_password={secret[:19]}"), [])
+        self.assertEqual(kinds("app.py", f"db_password={'a' * 24}"), [])
+        self.assertEqual(kinds("app.py", f"db_password={'example' * 5}"), [])
+        self.assertEqual(
+            kinds("app.py", "db_password=12345678-1234-4abc-8def-123456789abc"),
+            [],
+        )
+        self.assertEqual(kinds("app.py", f"color={secret}"), [])
+        self.assertEqual(kinds("package-lock.json", f"db_password={secret}"), [])
+        self.assertEqual(kinds("yarn.lock", f"token={secret}"), [])
+        self.assertEqual(
+            kinds("app.py", f"aws_secret_access_key={named_key}"),
+            ["aws_secret_access_key"],
+        )
+        self.assertEqual(
+            kinds(".env.example", f"PASSWORD={secret}"),
+            ["env_example_secret"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

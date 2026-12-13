@@ -1,5 +1,6 @@
 """Classify one added line. Return kinds only — never the matched text."""
 
+import math
 import re
 
 AWS_ACCESS_KEY = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
@@ -67,6 +68,18 @@ _ASSIGNMENT_PAIR = re.compile(
 _AMPLIFY_FILES = {"amplifyconfiguration.json", "aws-exports.js"}
 _AMPLIFY_SENSITIVE_NAME = re.compile(r"(?i)(?:api_?key|client_?secret)")
 _CLIENT_SECRET_NAME = re.compile(r"(?i)client_?secret")
+_ENTROPY_NAME = re.compile(
+    r"(?:^|_)(?:password|passwd|secret|token|api_?key|bearer|passphrase)(?:_|$)"
+)
+_UUID = re.compile(
+    r"(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+)
+_LOCKFILES = {
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "packages.lock.json",
+}
 SENSITIVE_KEY = re.compile(
     r"(?i)(?:^|_)(?:password|passwd|passcode|secret|token|api_key|apikey|"
     r"access_key|private_key|client_secret|pin)(?:$|_)"
@@ -465,6 +478,40 @@ def _database_uri(line: str) -> bool:
     return False
 
 
+def _entropy_name(name: str) -> bool:
+    normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+    return bool(_ENTROPY_NAME.search(normalized))
+
+
+def _is_lockfile(path: str) -> bool:
+    name = _posix_path(path).rsplit("/", 1)[-1]
+    return name.endswith(".lock") or name in _LOCKFILES
+
+
+def _shannon_entropy(value: str) -> float:
+    length = len(value)
+    if length == 0:
+        return 0.0
+    counts = {}
+    for char in value:
+        counts[char] = counts.get(char, 0) + 1
+    return -sum((count / length) * math.log2(count / length) for count in counts.values())
+
+
+def _high_entropy_secret(path: str, line: str) -> bool:
+    """Last check. A line that already has a kind is not also called random."""
+    if _is_lockfile(path):
+        return False
+    for name, value in _assignments(line):
+        if not _entropy_name(name) or _UUID.fullmatch(value):
+            continue
+        if len(value) < 20 or not _looks_like_real_secret(value):
+            continue
+        if _shannon_entropy(value) >= 4:
+            return True
+    return False
+
+
 def example_env_has_real_secret(line: str) -> bool:
     match = ASSIGNMENT.match(line)
     if not match:
@@ -522,4 +569,6 @@ def classify_added_line(path: str, line: str) -> list[str]:
         kinds.append("pin_credential")
     if is_env_example(path) and example_env_has_real_secret(line):
         kinds.append("env_example_secret")
+    if not kinds and _high_entropy_secret(path, line):
+        kinds.append("high_entropy_secret")
     return kinds

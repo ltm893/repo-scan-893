@@ -48,4 +48,5 @@ KINDS = (
     "terraform_state",
     "database_wallet",
     "private_key_file",
+    "high_entropy_secret",
 )
