@@ -61,6 +61,12 @@ WORKING_PROSE = re.compile(
 ASSIGNMENT = re.compile(
     r"(?i)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$"
 )
+_ASSIGNMENT_PAIR = re.compile(
+    r"""(?i)(?:^|[^A-Za-z0-9_])["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*[:=]\s*(?:"([^"\\]*)"|'([^'\\]*)'|([^\s,;#]+))"""
+)
+_AMPLIFY_FILES = {"amplifyconfiguration.json", "aws-exports.js"}
+_AMPLIFY_SENSITIVE_NAME = re.compile(r"(?i)(?:api_?key|client_?secret)")
+_CLIENT_SECRET_NAME = re.compile(r"(?i)client_?secret")
 SENSITIVE_KEY = re.compile(
     r"(?i)(?:^|_)(?:password|passwd|passcode|secret|token|api_key|apikey|"
     r"access_key|private_key|client_secret|pin)(?:$|_)"
@@ -408,6 +414,50 @@ def _oci_par_url(line: str) -> bool:
     return False
 
 
+def _assignments(line: str):
+    for match in _ASSIGNMENT_PAIR.finditer(line):
+        value = next(group for group in match.group(2, 3, 4) if group is not None)
+        yield match.group(1), value.strip().rstrip(",;")
+
+
+def _cognito_client_secret(line: str) -> bool:
+    for name, value in _assignments(line):
+        lowered = name.lower()
+        if "cognito" in lowered and _CLIENT_SECRET_NAME.search(lowered):
+            if _looks_like_real_secret(value):
+                return True
+    return False
+
+
+def _is_amplify_config(path: str) -> bool:
+    return _posix_path(path).rsplit("/", 1)[-1] in _AMPLIFY_FILES
+
+
+def _amplify_secret(path: str, line: str) -> bool:
+    if not _is_amplify_config(path):
+        return False
+    for name, value in _assignments(line):
+        if _AMPLIFY_SENSITIVE_NAME.search(name) and _looks_like_real_secret(value):
+            return True
+    return False
+
+
+def _oci_auth_name(name: str) -> bool:
+    lowered = name.lower()
+    if lowered in {"auth_token", "oci_auth_token", "customer_secret_key"}:
+        return True
+    if "oci_auth_token" in lowered or lowered.endswith("customer_secret_key"):
+        return True
+    return "ocir" in lowered and bool(re.search(r"password|passwd|secret|token", lowered))
+
+
+def _oci_auth_token(line: str) -> bool:
+    for name, value in _assignments(line):
+        if _oci_auth_name(name) and _looks_like_real_secret(value):
+            return True
+    return False
+
+
 def _database_uri(line: str) -> bool:
     for match in _DATABASE_URI.finditer(line):
         if _looks_like_real_secret(match.group(2)):
@@ -448,12 +498,18 @@ def classify_added_line(path: str, line: str) -> list[str]:
         kinds.append("cognito_user_pool_id")
     if _cognito_identity_pool(line):
         kinds.append("cognito_identity_pool_id")
+    if _cognito_client_secret(line):
+        kinds.append("cognito_client_secret")
+    if _amplify_secret(path, line):
+        kinds.append("amplify_secret")
     if _ocid(line):
         kinds.append("ocid")
     if _oci_fingerprint(line):
         kinds.append("oci_fingerprint")
     if _oci_par_url(line):
         kinds.append("oci_par_url")
+    if _oci_auth_token(line):
+        kinds.append("oci_auth_token")
     if _GITHUB_TOKEN.search(line):
         kinds.append("github_token")
     if _database_uri(line):

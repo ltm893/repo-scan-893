@@ -21,17 +21,46 @@ kind of commit is outside what this function can do.
 ## What is flagged
 
 - AWS access key IDs (`AKIA` / `ASIA`) and PEM private keys
-- An AWS secret access key named as such or sitting on the same line as an access key id, a long `aws_session_token`, a labeled 12-digit account id, an `arn:aws` name, and a pre-signed S3 URL that has both `X-Amz-Credential` and `X-Amz-Signature`. Documentation account `123456789012`, all-zero accounts, and names containing `example` are allowed
-- An OCI API key fingerprint, and an object-storage pre-authenticated URL with a long `/p/` token
-- A GitHub token prefix (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`), a database URL with a real password, and a live Stripe secret key (`sk_live_` or `rk_live_`)
 - A committed `.env` file, or a real password or token in an example env file
 - A Cognito user pool id or identity pool id
 - A full OCID (`ocid1.` with a long tail). Values that end in `.example` are allowed
 - A personal email address in tracked file content
 - The PIN `8930` when it is shown as a working credential. It is allowed where the code or docs say that `8930` is rejected, including `lib/login-pins.js`
-- These paths even when the file is empty: `.aws/credentials`, `.aws/config`, `.oci/config`, `terraform.tfstate` (including `.tfstate` backups), `wallet.zip`, `cwallet.sso`, `ewallet.p12`, `tnsnames.ora`, and private-key filenames (`id_rsa`, `id_ed25519`, `id_ecdsa`, `.pem`, `.ppk`, `.p8`). A `BEGIN PRIVATE KEY` header in another file is still reported as a private key.
 
-Binary files are skipped except for those filenames. `node_modules` and `vendor` are skipped.
+### Wave 1: filenames
+
+These paths are flagged from the diff header, including when the file is empty:
+
+- `.aws/credentials` and `.aws/config`
+- `.oci/config`
+- Terraform state: a name ending in `.tfstate` or `.tfstate.backup`, unless it ends in `.example`
+- Database wallet files: `wallet.zip`, `cwallet.sso`, `ewallet.p12`, `tnsnames.ora`
+- Private-key filenames: `id_rsa`, `id_ed25519`, `id_ecdsa`, and names ending in `.pem`, `.ppk`, or `.p8` (including `oci_api_key.pem`). `id_rsa.pub` is allowed
+
+A `BEGIN PRIVATE KEY` header in another file is still reported as a private key. Binary files are skipped except for those filenames. `node_modules` and `vendor` are skipped.
+
+### Wave 2: structured values
+
+These are flagged from an added line. The matched text is not published.
+
+- An AWS secret access key assigned to `aws_secret_access_key`, or a 40-character value on the same line as an access key id. A 40-character string on its own is allowed
+- An `aws_session_token` whose value is at least 20 characters and is not a placeholder
+- A 12-digit account id next to an account-id label, or the account field inside an ARN. A bare 12-digit number, `000000000000`, and the documentation account `123456789012` are allowed
+- An `arn:aws`, `arn:aws-us-gov`, or `arn:aws-cn` name. Names containing `example`, and ARNs that use the accounts above, are allowed
+- A pre-signed S3 URL that has both `X-Amz-Credential` and `X-Amz-Signature` on the same line
+- An OCI API key fingerprint of 16 colon-separated hex pairs. All zeros and all `f` are allowed
+- An object-storage pre-authenticated URL whose `/p/` token is at least 40 characters. A token that is only `example` is allowed
+- A GitHub token prefix (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, or `github_pat_`) followed by at least 16 characters
+- A `postgres`, `postgresql`, `mysql`, `mongodb`, `mongodb+srv`, or `oracle` URL that includes a real password
+- A live Stripe secret key (`sk_live_` or `rk_live_`). `sk_test_` is allowed
+
+### Wave 3: named values
+
+These are flagged from an assignment. The matched text is not published.
+
+- A Cognito client secret in any file: the name contains both `cognito` and `client_secret`, and the value looks real. User pool ids and identity pool ids stay their own kinds
+- An API key or client secret inside `amplifyconfiguration.json` or `aws-exports.js`. The file itself is allowed, and public Amplify endpoints are allowed
+- An OCI `AUTH_TOKEN`, `OCI_AUTH_TOKEN`, `CUSTOMER_SECRET_KEY`, or OCIR password. Placeholders and values ending in `.example` are allowed
 
 ## Notification
 
@@ -84,7 +113,9 @@ aws ecr get-login-password --region us-east-1 \
 docker buildx build --platform linux/arm64 --provenance=false --sbom=false \
   -t repo-scan-893:build .
 
-# Push a unique tag to the stack's ECR repository, then deploy again with
+# Tags are immutable. Name the image with the waves it contains, plus a timestamp:
+#   TAG=build-wave1-wave2-$(date +%Y%m%d%H%M%S)
+# Push that tag to the stack's ECR repository, then deploy again with
 # DeployFunction=true and ImageUri set to repository@sha256:...
 ```
 

@@ -204,6 +204,50 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(kinds("src/app.js", test_stripe), [])
         self.assertEqual(kinds("notes.md", f"AWS_SESSION_TOKEN={'changeme' * 4}"), [])
 
+    def test_named_values_omit_the_secret(self):
+        cognito_secret = "cog" + ("n" * 12)
+        amplify_key = "da" + ("2" * 12)
+        oci_token = "oci" + ("t" * 12)
+        pool_id = "us-east-1_" + "AbCdEfGhI"
+        self.assertEqual(
+            kinds("app.py", f"COGNITO_CLIENT_SECRET={cognito_secret}"),
+            ["cognito_client_secret"],
+        )
+        self.assertEqual(
+            kinds("app.py", f'"cognitoClientSecret": "{cognito_secret}"'),
+            ["cognito_client_secret"],
+        )
+        self.assertEqual(kinds("app.py", f"COGNITO_USER_POOL_ID={pool_id}"), ["cognito_user_pool_id"])
+        self.assertEqual(kinds("app.py", f"client_secret={cognito_secret}"), [])
+        self.assertEqual(kinds("app.py", "COGNITO_CLIENT_SECRET=changeme"), [])
+        amplify_line = f'"aws_appsync_apiKey": "{amplify_key}"'
+        self.assertEqual(kinds("src/aws-exports.js", amplify_line), ["amplify_secret"])
+        self.assertEqual(kinds("src/amplifyconfiguration.json", amplify_line), ["amplify_secret"])
+        self.assertEqual(kinds("src/config.js", amplify_line), [])
+        self.assertEqual(
+            kinds("src/aws-exports.js", '"aws_user_pools_web_client_id": "publicclient"'),
+            [],
+        )
+        self.assertEqual(kinds("src/aws-exports.js", '"aws_project_region": "us-east-1"'), [])
+        self.assertEqual(filename_kinds("aws-exports.js"), [])
+        self.assertEqual(filename_kinds("amplifyconfiguration.json"), [])
+        for line in (
+            f"OCI_AUTH_TOKEN={oci_token}",
+            f"AUTH_TOKEN={oci_token}",
+            f"CUSTOMER_SECRET_KEY={oci_token}",
+            f"OCIR_PASSWORD={oci_token}",
+        ):
+            found = kinds("notes.txt", line)
+            self.assertEqual(found, ["oci_auth_token"], line)
+            encoded = json.dumps(found)
+            self.assertNotIn(cognito_secret, encoded)
+            self.assertNotIn(amplify_key, encoded)
+            self.assertNotIn(oci_token, encoded)
+        self.assertEqual(kinds("notes.txt", f"OCI_AUTH_TOKEN={oci_token}.example"), [])
+        self.assertEqual(kinds("notes.txt", "OCI_AUTH_TOKEN=changeme"), [])
+        self.assertEqual(kinds("notes.txt", f"GITHUB_AUTH_TOKEN={oci_token}"), [])
+        self.assertEqual(kinds("notes.txt", f"OCIR_USERNAME={oci_token}"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

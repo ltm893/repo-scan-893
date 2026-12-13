@@ -234,6 +234,35 @@ class HistoryScanTests(unittest.TestCase):
             )
             self.assertNotEqual(introduced, rev_parse(root))
 
+    def test_named_secret_removed_later_is_still_reported(self):
+        secret = "cog" + ("n" * 12)
+        scratch = ROOT / ".tmp-tests"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as tmp:
+            root = Path(tmp)
+            git(root, "init", "-b", "main")
+            (root / "settings.py").write_text(
+                f"COGNITO_CLIENT_SECRET={secret}\n", encoding="utf-8"
+            )
+            git(root, "add", "settings.py")
+            git(root, "commit", "-m", "add client secret")
+            introduced = rev_parse(root)
+            (root / "settings.py").write_text("removed\n", encoding="utf-8")
+            git(root, "add", "settings.py")
+            git(root, "commit", "-m", "remove client secret")
+            findings = scan_git_dir(root, "fixture")
+            encoded = json.dumps(findings)
+            self.assertNotIn(secret, encoded)
+            self.assertTrue(
+                any(
+                    item["kind"] == "cognito_client_secret"
+                    and item["commit"] == introduced
+                    and item["path"] == "settings.py"
+                    for item in findings
+                )
+            )
+            self.assertNotEqual(introduced, rev_parse(root))
+
     def test_other_accounts_fork_is_skipped(self):
         self.assertEqual(
             skip_reason({"owner": {"login": "someoneelse"}, "fork": True}, "ltm893"),
