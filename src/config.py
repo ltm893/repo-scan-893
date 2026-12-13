@@ -1,0 +1,33 @@
+"""Repositories this function is allowed to scan.
+
+The owner is fixed. Forks owned by any other account are never requested.
+"""
+
+OWNER = "ltm893"
+
+REPOSITORIES = (
+    "calendar-893",
+    "cloud-store-893",
+    "cognito-s3-stack-893",
+    "dropbox-893",
+    "LetterToDictionary",
+    "mileage-expense-tracker-893",
+    "music-player-893",
+    "pdf-search-893",
+    "video-convert-893",
+    "web-app-893",
+)
+
+TOKEN_SECRET_ID = "repo-scan-893/github-token"
+
+KINDS = (
+    "aws_access_key_id",
+    "private_key",
+    "committed_env_file",
+    "env_example_secret",
+    "cognito_user_pool_id",
+    "cognito_identity_pool_id",
+    "ocid",
+    "personal_email",
+    "pin_credential",
+)

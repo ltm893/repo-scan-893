@@ -1,0 +1,220 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Daily scan of configured public GitHub repositories. The function clones
+  each repository, reads every branch, and publishes match locations to SNS.
+  Secret values are not stored. No database.
+
+Parameters:
+  DeployFunction:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Set false to create the registry, topic, and role before the image exists.
+  ImageUri:
+    Type: String
+    Default: unused
+    Description: ECR image URI, preferably repository@sha256 digest.
+
+Conditions:
+  HasFunction: !Equals [!Ref DeployFunction, "true"]
+
+Resources:
+  Repository:
+    Type: AWS::ECR::Repository
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_136
+            comment: Dev registry uses AES256. A customer-managed key is unnecessary for an image that contains no credentials.
+    Properties:
+      RepositoryName: repo-scan-893
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Keep the five newest images",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 5
+                },
+                "action": {"type": "expire"}
+              }
+            ]
+          }
+
+  Topic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: repo-scan-893
+      KmsMasterKeyId: alias/aws/sns
+
+  TopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref Topic
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowFunctionPublish
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt Role.Arn
+            Action: sns:Publish
+            Resource: !Ref Topic
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sns:Publish
+            Resource: !Ref Topic
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_158
+            comment: CloudWatch already encrypts log groups. A customer-managed key is a production control.
+    Properties:
+      LogGroupName: /aws/lambda/repo-scan-893
+      RetentionInDays: 14
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: repo-scan-893
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: repo-scan-893
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: WriteScanLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/repo-scan-893:*"
+              - Sid: PublishFindings
+                Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref Topic
+              - Sid: ReadOptionalGithubToken
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:repo-scan-893/github-token-*"
+              - Sid: EncryptNotification
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:GenerateDataKey
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "sns.${AWS::Region}.amazonaws.com"
+              - Sid: EncryptDeadLetter
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:GenerateDataKey
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "sqs.${AWS::Region}.amazonaws.com"
+              - Sid: SendFailuresToQueue
+                Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt DeadLetterQueue.Arn
+
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: repo-scan-893-dlq
+      MessageRetentionPeriod: 1209600
+      KmsMasterKeyId: alias/aws/sqs
+
+  Function:
+    Type: AWS::Lambda::Function
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_117
+            comment: No database. A VPC would need a NAT gateway before the function could reach GitHub.
+          - id: CKV_AWS_173
+            comment: Environment variables are a topic ARN and a secret name. Lambda encrypts them with the AWS-managed key.
+    Condition: HasFunction
+    DependsOn: LogGroup
+    Properties:
+      FunctionName: repo-scan-893
+      PackageType: Image
+      Code:
+        ImageUri: !Ref ImageUri
+      Role: !GetAtt Role.Arn
+      Architectures:
+        - arm64
+      MemorySize: 1024
+      Timeout: 900
+      ReservedConcurrentExecutions: 1
+      DeadLetterConfig:
+        TargetArn: !GetAtt DeadLetterQueue.Arn
+      EphemeralStorage:
+        Size: 2048
+      Environment:
+        Variables:
+          GITHUB_TOKEN_SECRET_ID: repo-scan-893/github-token
+          SNS_TOPIC_ARN: !Ref Topic
+      LoggingConfig:
+        LogGroup: !Ref LogGroup
+
+  Schedule:
+    Type: AWS::Events::Rule
+    Condition: HasFunction
+    Properties:
+      Name: repo-scan-893-daily
+      Description: Daily full-history scan of the configured public repositories.
+      ScheduleExpression: rate(1 day)
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt Function.Arn
+          Id: repo-scan-893
+          Input: '{"source":"aws.events"}'
+
+  SchedulePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasFunction
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Function
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt Schedule.Arn
+
+Outputs:
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
+  TopicArn:
+    Value: !Ref Topic
+  FunctionName:
+    Condition: HasFunction
+    Value: !Ref Function
+  ScheduleName:
+    Condition: HasFunction
+    Value: !Ref Schedule

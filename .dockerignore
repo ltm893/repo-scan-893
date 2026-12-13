@@ -1,0 +1,7 @@
+.git
+.github
+tests
+README.md
+template.yaml
+**/__pycache__
+**/*.pyc
