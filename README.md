@@ -1,9 +1,12 @@
 # repo-scan-893
 
-Scheduled scan of public GitHub repositories owned by `ltm893`. A container
-Lambda clones each repository into `/tmp`, reads every branch, and publishes
-match locations to Amazon SNS. The message names the repository, branch,
-commit, path, and kind of match. It does not include the secret value.
+Scheduled scan of public GitHub repositories owned by `ltm893`. Those
+repositories use AWS and OCI, and the checks follow that: access keys, Cognito,
+Amplify, and ARNs on the AWS side, and OCIDs, fingerprints, auth tokens, and
+wallet files on the OCI side. A container Lambda clones each repository into
+`/tmp`, reads every branch, and publishes match locations to Amazon SNS. The
+message names the repository, branch, commit, path, and kind of match. It does
+not include the secret value.
 
 EventBridge runs the scan once a day. Public clones do not use a token. There
 is no database and no login page.
