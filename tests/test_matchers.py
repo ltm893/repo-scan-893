@@ -5,7 +5,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from matchers import classify_added_line, is_committed_env, is_env_example, working_pin
+from matchers import (
+    classify_added_line,
+    filename_kinds,
+    is_committed_env,
+    is_env_example,
+    working_pin,
+)
 
 
 def kinds(path, line):
@@ -107,6 +113,38 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(kinds("docs/setup.md", "the password is 8930"), ["pin_credential"])
         self.assertEqual(kinds("docs/setup.md", "build 8930"), [])
         self.assertNotIn("8930", json.dumps(kinds(".env", "CASHIER_PIN=8930")))
+
+    def test_filename_kinds_ignore_examples_and_vendor(self):
+        self.assertEqual(
+            filename_kinds(".aws/credentials"),
+            ["aws_shared_credentials"],
+        )
+        self.assertEqual(
+            filename_kinds("home/.aws/config"),
+            ["aws_shared_credentials"],
+        )
+        self.assertEqual(filename_kinds(".oci/config"), ["oci_config_file"])
+        self.assertEqual(
+            filename_kinds("terraform/terraform.tfstate"),
+            ["terraform_state"],
+        )
+        self.assertEqual(
+            filename_kinds("terraform/prod.tfstate.backup"),
+            ["terraform_state"],
+        )
+        self.assertEqual(filename_kinds("terraform/terraform.tfstate.example"), [])
+        self.assertEqual(filename_kinds("db/wallet.zip"), ["database_wallet"])
+        self.assertEqual(filename_kinds("db/cwallet.sso"), ["database_wallet"])
+        self.assertEqual(filename_kinds("db/ewallet.p12"), ["database_wallet"])
+        self.assertEqual(filename_kinds("db/tnsnames.ora"), ["database_wallet"])
+        self.assertEqual(filename_kinds("id_rsa"), ["private_key_file"])
+        self.assertEqual(filename_kinds("keys/oci_api_key.pem"), ["private_key_file"])
+        self.assertEqual(filename_kinds("keys/server.ppk"), ["private_key_file"])
+        self.assertEqual(filename_kinds("keys/AuthKey.p8"), ["private_key_file"])
+        self.assertEqual(filename_kinds("id_rsa.pub"), [])
+        self.assertEqual(filename_kinds("node_modules/id_rsa"), [])
+        self.assertEqual(filename_kinds("vendor/db/wallet.zip"), [])
+        self.assertEqual(json.dumps(filename_kinds("id_rsa")), '["private_key_file"]')
 
 
 if __name__ == "__main__":

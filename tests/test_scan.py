@@ -148,6 +148,65 @@ class HistoryScanTests(unittest.TestCase):
             ).strip()
             self.assertEqual(kind, "commit")
 
+    def test_empty_filenames_are_flagged_from_history(self):
+        scratch = ROOT / ".tmp-tests"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as tmp:
+            root = Path(tmp)
+            git(root, "init", "-b", "main")
+            files = {
+                ".aws/credentials": "aws_shared_credentials",
+                ".aws/config": "aws_shared_credentials",
+                ".oci/config": "oci_config_file",
+                "live/terraform.tfstate": "terraform_state",
+                "live/prod.tfstate.backup": "terraform_state",
+                "db/wallet.zip": "database_wallet",
+                "db/cwallet.sso": "database_wallet",
+                "db/ewallet.p12": "database_wallet",
+                "db/tnsnames.ora": "database_wallet",
+                "id_rsa": "private_key_file",
+                "keys/oci_api_key.pem": "private_key_file",
+                "keys/server.ppk": "private_key_file",
+            }
+            for path in files:
+                destination = root / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(b"")
+            for skipped in (
+                "live/terraform.tfstate.example",
+                "id_rsa.pub",
+                "node_modules/id_rsa",
+                "vendor/db/wallet.zip",
+            ):
+                destination = root / skipped
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text("placeholder\n", encoding="utf-8")
+            git(root, "add", "-f", ".")
+            git(root, "commit", "-m", "add empty credential files")
+            introduced = rev_parse(root)
+            (root / "id_rsa").unlink()
+            git(root, "add", "-u")
+            git(root, "commit", "-m", "remove empty key file")
+
+            findings = scan_git_dir(root, "fixture")
+            encoded = json.dumps(findings)
+            self.assertNotIn("placeholder", encoded)
+            self.assertTrue(
+                all(
+                    set(item) == {"repository", "branch", "commit", "path", "kind"}
+                    for item in findings
+                )
+            )
+            found = {(item["path"], item["kind"], item["commit"]) for item in findings}
+            for path, kind in files.items():
+                self.assertIn((path, kind, introduced), found)
+            flagged_paths = {item["path"] for item in findings}
+            self.assertNotIn("live/terraform.tfstate.example", flagged_paths)
+            self.assertNotIn("id_rsa.pub", flagged_paths)
+            self.assertNotIn("node_modules/id_rsa", flagged_paths)
+            self.assertNotIn("vendor/db/wallet.zip", flagged_paths)
+            self.assertNotEqual(introduced, rev_parse(root))
+
     def test_other_accounts_fork_is_skipped(self):
         self.assertEqual(
             skip_reason({"owner": {"login": "someoneelse"}, "fork": True}, "ltm893"),

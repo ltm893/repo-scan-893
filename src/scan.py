@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 
 from config import KINDS, OWNER, REPOSITORIES, TOKEN_SECRET_ID
-from matchers import classify_added_line, excluded_path, is_committed_env
+from matchers import classify_added_line, excluded_path, filename_kinds, is_committed_env
 from redact import redact
 
 logger = logging.getLogger()
@@ -250,6 +250,17 @@ def scan_ref(dest: Path, repository: str, branch: str, ref: str) -> list[dict]:
                     if line.startswith("diff --git "):
                         path = _parse_new_path(line)
                         skip_path = path is None or excluded_path(path)
+                        if path is not None:
+                            for kind in filename_kinds(path):
+                                _emit(
+                                    findings,
+                                    emitted,
+                                    repository,
+                                    branch,
+                                    commit,
+                                    path,
+                                    kind,
+                                )
                         if path and not skip_path and is_committed_env(path):
                             _emit(
                                 findings,

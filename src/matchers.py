@@ -186,6 +186,36 @@ def is_committed_env(path: str) -> bool:
     return name == ".env" or name.startswith(".env.")
 
 
+def _posix_path(path: str) -> str:
+    return path.replace("\\", "/").lower()
+
+
+def filename_kinds(path: str) -> list[str]:
+    """Flag risky filenames from the diff header. The file body is not read."""
+    if EXCLUDED_PATH.search(path):
+        return []
+    full = _posix_path(path)
+    name = full.rsplit("/", 1)[-1]
+    kinds = []
+    if full in {".aws/credentials", ".aws/config"} or full.endswith(
+        ("/.aws/credentials", "/.aws/config")
+    ):
+        kinds.append("aws_shared_credentials")
+    if full == ".oci/config" or full.endswith("/.oci/config"):
+        kinds.append("oci_config_file")
+    if not name.endswith(".example") and (
+        name.endswith(".tfstate") or name.endswith(".tfstate.backup")
+    ):
+        kinds.append("terraform_state")
+    if name in {"wallet.zip", "cwallet.sso", "ewallet.p12", "tnsnames.ora"}:
+        kinds.append("database_wallet")
+    if name in {"id_rsa", "id_ed25519", "id_ecdsa"} or name.endswith(
+        (".pem", ".ppk", ".p8")
+    ):
+        kinds.append("private_key_file")
+    return kinds
+
+
 def _placeholder_id(value: str) -> bool:
     lowered = value.lower()
     if "example" in lowered or "placeholder" in lowered:

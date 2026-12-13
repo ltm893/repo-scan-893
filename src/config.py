@@ -30,4 +30,9 @@ KINDS = (
     "ocid",
     "personal_email",
     "pin_credential",
+    "aws_shared_credentials",
+    "oci_config_file",
+    "terraform_state",
+    "database_wallet",
+    "private_key_file",
 )

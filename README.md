@@ -26,8 +26,9 @@ kind of commit is outside what this function can do.
 - A full OCID (`ocid1.` with a long tail). Values that end in `.example` are allowed
 - A personal email address in tracked file content
 - The PIN `8930` when it is shown as a working credential. It is allowed where the code or docs say that `8930` is rejected, including `lib/login-pins.js`
+- These paths even when the file is empty: `.aws/credentials`, `.aws/config`, `.oci/config`, `terraform.tfstate` (including `.tfstate` backups), `wallet.zip`, `cwallet.sso`, `ewallet.p12`, `tnsnames.ora`, and private-key filenames (`id_rsa`, `id_ed25519`, `id_ecdsa`, `.pem`, `.ppk`, `.p8`). A `BEGIN PRIVATE KEY` header in another file is still reported as a private key.
 
-Binary files, `node_modules`, and `vendor` are skipped.
+Binary files are skipped except for those filenames. `node_modules` and `vendor` are skipped.
 
 ## Notification
 
