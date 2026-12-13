@@ -21,6 +21,9 @@ kind of commit is outside what this function can do.
 ## What is flagged
 
 - AWS access key IDs (`AKIA` / `ASIA`) and PEM private keys
+- An AWS secret access key named as such or sitting on the same line as an access key id, a long `aws_session_token`, a labeled 12-digit account id, an `arn:aws` name, and a pre-signed S3 URL that has both `X-Amz-Credential` and `X-Amz-Signature`. Documentation account `123456789012`, all-zero accounts, and names containing `example` are allowed
+- An OCI API key fingerprint, and an object-storage pre-authenticated URL with a long `/p/` token
+- A GitHub token prefix (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`), a database URL with a real password, and a live Stripe secret key (`sk_live_` or `rk_live_`)
 - A committed `.env` file, or a real password or token in an example env file
 - A Cognito user pool id or identity pool id
 - A full OCID (`ocid1.` with a long tail). Values that end in `.example` are allowed

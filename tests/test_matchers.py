@@ -146,6 +146,64 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(filename_kinds("vendor/db/wallet.zip"), [])
         self.assertEqual(json.dumps(filename_kinds("id_rsa")), '["private_key_file"]')
 
+    def test_structured_secrets_omit_the_value(self):
+        access_key = "AKIA" + ("FAKE" * 4)
+        secret = ("A1" * 20)
+        session = "c" * 24
+        account = "210987" + "654321"
+        docs_account = "123456" + "789012"
+        fingerprint = ("ab:" * 15) + "cd"
+        par_token = "a" * 40
+        example_par = "example" * 6
+        github = "ghp_" + ("A" * 16)
+        stripe = "sk_live_" + ("b" * 8)
+        test_stripe = "sk_test_" + ("b" * 16)
+        db_password = "s3cr3t" + "-value"
+        samples = {
+            f"{access_key} {secret}": ["aws_access_key_id", "aws_secret_access_key"],
+            f"aws_secret_access_key={secret}": ["aws_secret_access_key"],
+            f"AWS_SESSION_TOKEN={session}": ["aws_session_token"],
+            f"account_id={account}": ["aws_account_id"],
+            f"arn:aws:iam::{account}:user/name": ["aws_account_id", "aws_arn"],
+            "arn:aws:s3:::mybucket": ["aws_arn"],
+            "https://bucket.s3.amazonaws.com/obj?X-Amz-Credential=abc&X-Amz-Signature=def": [
+                "presigned_s3_url"
+            ],
+            f"fingerprint={fingerprint}": ["oci_fingerprint"],
+            f"https://objectstorage.oraclecloud.com/p/{par_token}": ["oci_par_url"],
+            f"token={github}": ["github_token"],
+            f"postgres://app:{db_password}@localhost/app": ["database_uri"],
+            f"key={stripe}": ["stripe_secret_key"],
+        }
+        for line, expected in samples.items():
+            found = kinds("src/app.js", line)
+            self.assertEqual(found, expected, line)
+            encoded = json.dumps(found)
+            for hidden in (secret, session, account, fingerprint, par_token, github, stripe, db_password):
+                self.assertNotIn(hidden, encoded)
+
+        self.assertEqual(kinds("src/app.js", secret), [])
+        self.assertEqual(kinds("src/app.js", f"account_id={docs_account}"), [])
+        self.assertEqual(kinds("src/app.js", account), [])
+        self.assertEqual(kinds("src/app.js", f"arn:aws:iam::{docs_account}:user/name"), [])
+        self.assertEqual(kinds("src/app.js", "arn:aws:s3:::example-bucket"), [])
+        self.assertEqual(kinds("src/app.js", "arn:aws:s3"), [])
+        self.assertEqual(
+            kinds("src/app.js", "https://bucket.s3.amazonaws.com/obj?X-Amz-Credential=abc"),
+            [],
+        )
+        self.assertEqual(kinds("src/app.js", "ab:cd:ef:01:23:45"), [])
+        self.assertEqual(kinds("src/app.js", ("00:" * 15) + "00"), [])
+        self.assertEqual(
+            kinds("src/app.js", f"https://objectstorage.oraclecloud.com/p/{example_par}"),
+            [],
+        )
+        self.assertEqual(kinds("src/app.js", "ghp_" + ("A" * 10)), [])
+        self.assertEqual(kinds("src/app.js", "postgres://app:password@localhost/app"), [])
+        self.assertEqual(kinds("src/app.js", "postgres://app@localhost/app"), [])
+        self.assertEqual(kinds("src/app.js", test_stripe), [])
+        self.assertEqual(kinds("notes.md", f"AWS_SESSION_TOKEN={'changeme' * 4}"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

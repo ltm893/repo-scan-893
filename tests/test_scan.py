@@ -207,6 +207,33 @@ class HistoryScanTests(unittest.TestCase):
             self.assertNotIn("vendor/db/wallet.zip", flagged_paths)
             self.assertNotEqual(introduced, rev_parse(root))
 
+    def test_structured_secret_removed_later_is_still_reported(self):
+        github = "ghp_" + ("A" * 16)
+        scratch = ROOT / ".tmp-tests"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as tmp:
+            root = Path(tmp)
+            git(root, "init", "-b", "main")
+            (root / "notes.txt").write_text(f"token={github}\n", encoding="utf-8")
+            git(root, "add", "notes.txt")
+            git(root, "commit", "-m", "add token")
+            introduced = rev_parse(root)
+            (root / "notes.txt").write_text("removed\n", encoding="utf-8")
+            git(root, "add", "notes.txt")
+            git(root, "commit", "-m", "remove token")
+            findings = scan_git_dir(root, "fixture")
+            encoded = json.dumps(findings)
+            self.assertNotIn(github, encoded)
+            self.assertTrue(
+                any(
+                    item["kind"] == "github_token"
+                    and item["commit"] == introduced
+                    and item["path"] == "notes.txt"
+                    for item in findings
+                )
+            )
+            self.assertNotEqual(introduced, rev_parse(root))
+
     def test_other_accounts_fork_is_skipped(self):
         self.assertEqual(
             skip_reason({"owner": {"login": "someoneelse"}, "fork": True}, "ltm893"),

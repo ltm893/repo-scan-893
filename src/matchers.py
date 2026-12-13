@@ -3,6 +3,27 @@
 import re
 
 AWS_ACCESS_KEY = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+_AWS_SECRET_ASSIGN = re.compile(
+    r"(?i)(?:export\s+)?aws_secret_access_key\s*[=:]\s*['\"]?([A-Za-z0-9/+=]{40})"
+)
+_B64_40 = re.compile(r"(?<![A-Za-z0-9/+=])([A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])")
+_AWS_SESSION = re.compile(
+    r"(?i)(?:export\s+)?aws_session_token\s*[=:]\s*['\"]?([^'\"\s]+)"
+)
+_ACCOUNT_LABEL = re.compile(
+    r"(?i)\b(?:aws[_\s-]*)?account[_\s-]*(?:id|number)\b\D{0,12}(\d{12})\b"
+)
+_ARN = re.compile(r"\barn:(aws|aws-us-gov|aws-cn):([^:\s]+):([^:\s]*):([^:\s]*):(\S+)")
+_PRESIGN_CREDENTIAL = re.compile(r"(?i)X-Amz-Credential=")
+_PRESIGN_SIGNATURE = re.compile(r"(?i)X-Amz-Signature=")
+_FINGERPRINT = re.compile(r"\b(?:[0-9a-fA-F]{2}:){15}[0-9a-fA-F]{2}\b")
+_PAR_URL = re.compile(r"https?://\S*?/p/([A-Za-z0-9_-]{40,})")
+_GITHUB_TOKEN = re.compile(r"\b(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]{16,}\b")
+_DATABASE_URI = re.compile(
+    r"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|oracle)://([^:@/\s]+):([^@\s]+)@"
+)
+_STRIPE_LIVE = re.compile(r"\b(?:sk_live_|rk_live_)[A-Za-z0-9]{8,}\b")
+_PLACEHOLDER_ACCOUNTS = {"000000000000", "123456789012"}
 PRIVATE_KEY = re.compile(
     r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
 )
@@ -317,6 +338,83 @@ def _looks_like_real_secret(value: str) -> bool:
     return not bool(re.fullmatch(r"(?i)[x*\-._]+", value))
 
 
+def _placeholder_token(value: str) -> bool:
+    lowered = value.lower()
+    if lowered.endswith(".example"):
+        return True
+    if "example" in lowered or "placeholder" in lowered or "changeme" in lowered:
+        return True
+    return bool(re.fullmatch(r"(example)+", lowered))
+
+
+def _aws_secret_access_key(line: str) -> bool:
+    assigned = _AWS_SECRET_ASSIGN.search(line)
+    if assigned and not _placeholder_token(assigned.group(1)):
+        return True
+    if not AWS_ACCESS_KEY.search(line):
+        return False
+    return any(not _placeholder_token(match.group(1)) for match in _B64_40.finditer(line))
+
+
+def _aws_session_token(line: str) -> bool:
+    match = _AWS_SESSION.search(line)
+    if not match:
+        return False
+    value = match.group(1)
+    return len(value) >= 20 and _looks_like_real_secret(value)
+
+
+def _aws_account_id(line: str) -> bool:
+    for match in _ACCOUNT_LABEL.finditer(line):
+        if match.group(1) not in _PLACEHOLDER_ACCOUNTS:
+            return True
+    for match in _ARN.finditer(line):
+        account = match.group(4)
+        if "example" in match.group(0).lower():
+            continue
+        if re.fullmatch(r"\d{12}", account) and account not in _PLACEHOLDER_ACCOUNTS:
+            return True
+    return False
+
+
+def _aws_arn(line: str) -> bool:
+    for match in _ARN.finditer(line):
+        arn = match.group(0)
+        if "example" in arn.lower():
+            continue
+        if match.group(4) in _PLACEHOLDER_ACCOUNTS:
+            continue
+        return True
+    return False
+
+
+def _presigned_s3_url(line: str) -> bool:
+    return bool(_PRESIGN_CREDENTIAL.search(line) and _PRESIGN_SIGNATURE.search(line))
+
+
+def _oci_fingerprint(line: str) -> bool:
+    for match in _FINGERPRINT.finditer(line):
+        hexes = match.group(0).replace(":", "").lower()
+        if hexes in {"0" * 32, "f" * 32}:
+            continue
+        return True
+    return False
+
+
+def _oci_par_url(line: str) -> bool:
+    for match in _PAR_URL.finditer(line):
+        if not _placeholder_token(match.group(1)):
+            return True
+    return False
+
+
+def _database_uri(line: str) -> bool:
+    for match in _DATABASE_URI.finditer(line):
+        if _looks_like_real_secret(match.group(2)):
+            return True
+    return False
+
+
 def example_env_has_real_secret(line: str) -> bool:
     match = ASSIGNMENT.match(line)
     if not match:
@@ -334,6 +432,16 @@ def classify_added_line(path: str, line: str) -> list[str]:
     kinds = []
     if AWS_ACCESS_KEY.search(line):
         kinds.append("aws_access_key_id")
+    if _aws_secret_access_key(line):
+        kinds.append("aws_secret_access_key")
+    if _aws_session_token(line):
+        kinds.append("aws_session_token")
+    if _aws_account_id(line):
+        kinds.append("aws_account_id")
+    if _aws_arn(line):
+        kinds.append("aws_arn")
+    if _presigned_s3_url(line):
+        kinds.append("presigned_s3_url")
     if PRIVATE_KEY.search(line):
         kinds.append("private_key")
     if _cognito_user_pool(line):
@@ -342,6 +450,16 @@ def classify_added_line(path: str, line: str) -> list[str]:
         kinds.append("cognito_identity_pool_id")
     if _ocid(line):
         kinds.append("ocid")
+    if _oci_fingerprint(line):
+        kinds.append("oci_fingerprint")
+    if _oci_par_url(line):
+        kinds.append("oci_par_url")
+    if _GITHUB_TOKEN.search(line):
+        kinds.append("github_token")
+    if _database_uri(line):
+        kinds.append("database_uri")
+    if _STRIPE_LIVE.search(line):
+        kinds.append("stripe_secret_key")
     if _personal_email(line):
         kinds.append("personal_email")
     if working_pin(line):
