@@ -31,10 +31,30 @@ Binary files, `node_modules`, and `vendor` are skipped.
 
 ## Notification
 
-Create an email subscription on the `repo-scan-893` SNS topic and confirm it.
+Subscribe an email address to the `repo-scan-893` SNS topic. Keep the address
+and the topic ARN out of this repository.
+
+```bash
+TOPIC_ARN=$(aws cloudformation describe-stacks \
+  --stack-name repo-scan-893 \
+  --query "Stacks[0].Outputs[?OutputKey=='TopicArn'].OutputValue" \
+  --output text)
+
+aws sns subscribe \
+  --topic-arn "$TOPIC_ARN" \
+  --protocol email \
+  --notification-endpoint "$EMAIL"
+```
+
+Confirmation is a required step. AWS sends a message from AWS Notifications
+with the subject "AWS Notification - Subscription Confirmation". Open that
+message and choose **Confirm subscription**. Until that link is opened, the
+subscription stays at `PendingConfirmation` and scan results are not delivered.
+Messages published before confirmation are not sent later, so run the scan
+again after the subscription is confirmed.
+
 The function publishes only when there is a match or a repository could not be
-scanned. Do not put the topic ARN, an account id, or an email address in this
-repository.
+scanned.
 
 ## Private repositories later
 
