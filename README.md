@@ -27,7 +27,7 @@ kind of commit is outside what this function can do.
 - A committed `.env` file, or a real password or token in an example env file
 - A Cognito user pool id or identity pool id
 - A full OCID (`ocid1.` with a long tail). Values that end in `.example` are allowed
-- A personal email address in tracked file content
+- A personal email address in tracked file content. An address in `.gitconfig`, `gitconfig`, or `.config/git/config` is allowed
 - The PIN `8930` when it is shown as a working credential. It is allowed where the code or docs say that `8930` is rejected, including `lib/login-pins.js`
 
 ### Wave 1: filenames
@@ -49,7 +49,7 @@ These are flagged from an added line. The matched text is not published.
 - An AWS secret access key assigned to `aws_secret_access_key`, or a 40-character value on the same line as an access key id. A 40-character string on its own is allowed
 - An `aws_session_token` whose value is at least 20 characters and is not a placeholder
 - A 12-digit account id next to an account-id label, or the account field inside an ARN. A bare 12-digit number, `000000000000`, and the documentation account `123456789012` are allowed
-- An `arn:aws`, `arn:aws-us-gov`, or `arn:aws-cn` name. Names containing `example`, and ARNs that use the accounts above, are allowed
+- A quoted `arn:aws`, `arn:aws-us-gov`, or `arn:aws-cn` value whose account field is 12 digits. Template accounts, empty accounts, names containing `example`, and the accounts above are allowed
 - A pre-signed S3 URL that has both `X-Amz-Credential` and `X-Amz-Signature` on the same line
 - An OCI API key fingerprint of 16 colon-separated hex pairs. All zeros and all `f` are allowed
 - An object-storage pre-authenticated URL whose `/p/` token is at least 40 characters. A token that is only `example` is allowed
@@ -69,7 +69,7 @@ These are flagged from an assignment. The matched text is not published.
 
 This runs after the other checks. A line that already matched is not flagged again. The matched text is not published.
 
-- A value assigned to a name containing `password`, `secret`, `token`, `api_key`, `bearer`, or `passphrase`, when the value is at least 20 characters and its Shannon entropy is at least 4 bits per character. UUIDs, placeholders, and lockfiles are allowed. An OCI key passphrase is included when the name says `passphrase`
+- A quoted value assigned to a name containing `password`, `secret`, `token`, `api_key`, `bearer`, or `passphrase`, when it is at least 20 characters. Entropy must be at least 4 bits per character, or 4.5 when the value contains spaces. Shell substitutions, UUIDs, placeholders, and lockfiles are allowed. An OCI key passphrase is included when the name says `passphrase`
 
 ## Notification
 

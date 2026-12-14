@@ -75,6 +75,9 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(kinds("docs/contact.md", address), ["personal_email"])
         self.assertEqual(kinds("docs/contact.md", "user@example.com"), [])
         self.assertEqual(kinds("docs/contact.md", "noreply@github.com"), [])
+        self.assertEqual(kinds(".gitconfig", f"email = {address}"), [])
+        self.assertEqual(kinds("dotfiles/gitconfig", f"\temail = {address}"), [])
+        self.assertEqual(kinds(".config/git/config", address), [])
         self.assertNotIn(address, json.dumps(kinds("docs/contact.md", address)))
 
     def test_pin_8930_is_allowed_when_rejected(self):
@@ -164,8 +167,7 @@ class MatcherTests(unittest.TestCase):
             f"aws_secret_access_key={secret}": ["aws_secret_access_key"],
             f"AWS_SESSION_TOKEN={session}": ["aws_session_token"],
             f"account_id={account}": ["aws_account_id"],
-            f"arn:aws:iam::{account}:user/name": ["aws_account_id", "aws_arn"],
-            "arn:aws:s3:::mybucket": ["aws_arn"],
+            f'role = "arn:aws:iam::{account}:user/name"': ["aws_account_id", "aws_arn"],
             "https://bucket.s3.amazonaws.com/obj?X-Amz-Credential=abc&X-Amz-Signature=def": [
                 "presigned_s3_url"
             ],
@@ -185,7 +187,15 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(kinds("src/app.js", secret), [])
         self.assertEqual(kinds("src/app.js", f"account_id={docs_account}"), [])
         self.assertEqual(kinds("src/app.js", account), [])
-        self.assertEqual(kinds("src/app.js", f"arn:aws:iam::{docs_account}:user/name"), [])
+        self.assertEqual(kinds("src/app.js", f"arn:aws:iam::{account}:user/name"), ["aws_account_id"])
+        self.assertEqual(kinds("src/app.js", f'"arn:aws:iam::{docs_account}:user/name"'), [])
+        self.assertEqual(kinds("src/app.js", '"arn:aws:s3:::mybucket"'), [])
+        self.assertEqual(kinds("src/app.js", '"arn:aws:ecs:us-east-1:1:task/name"'), [])
+        self.assertEqual(
+            kinds("src/app.js", '"arn:aws:iam::${AWS::AccountId}:role/name"'),
+            [],
+        )
+        self.assertEqual(kinds("src/app.js", f'"arn:aws:iam::{account}:user/example"'), [])
         self.assertEqual(kinds("src/app.js", "arn:aws:s3:::example-bucket"), [])
         self.assertEqual(kinds("src/app.js", "arn:aws:s3"), [])
         self.assertEqual(
@@ -251,18 +261,26 @@ class MatcherTests(unittest.TestCase):
     def test_high_entropy_runs_after_other_kinds(self):
         secret = "kQ7" + "mN3" + "pL9" + "xR2" + "wT8" + "vY4" + "zH6"
         named_key = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij0123"
+        phrase = "kQ7! mN3@ pL9# xR2$ wT8% vY4^ zH6&"
         self.assertGreaterEqual(len(secret), 20)
-        self.assertEqual(kinds("app.py", f"db_password={secret}"), ["high_entropy_secret"])
-        self.assertEqual(kinds("app.py", f"oci_key_passphrase={secret}"), ["high_entropy_secret"])
-        self.assertEqual(kinds("app.py", f"apiKey={secret}"), ["high_entropy_secret"])
+        self.assertEqual(kinds("app.py", f'db_password="{secret}"'), ["high_entropy_secret"])
+        self.assertEqual(kinds("app.py", f"oci_key_passphrase='{secret}'"), ["high_entropy_secret"])
+        self.assertEqual(kinds("app.py", f'apiKey="{secret}"'), ["high_entropy_secret"])
+        self.assertEqual(kinds("app.py", f'db_password="{phrase}"'), ["high_entropy_secret"])
         self.assertEqual(
-            json.dumps(kinds("app.py", f"db_password={secret}")),
+            json.dumps(kinds("app.py", f'db_password="{secret}"')),
             '["high_entropy_secret"]',
         )
-        self.assertNotIn(secret, json.dumps(kinds("app.py", f"db_password={secret}")))
-        self.assertEqual(kinds("app.py", f"db_password={secret[:19]}"), [])
-        self.assertEqual(kinds("app.py", f"db_password={'a' * 24}"), [])
-        self.assertEqual(kinds("app.py", f"db_password={'example' * 5}"), [])
+        self.assertNotIn(secret, json.dumps(kinds("app.py", f'db_password="{secret}"')))
+        self.assertEqual(kinds("app.py", f"db_password={secret}"), [])
+        self.assertEqual(kinds("app.py", f'db_password="{secret[:19]}"'), [])
+        self.assertEqual(kinds("app.py", f'db_password="{"a" * 24}"'), [])
+        self.assertEqual(kinds("app.py", f'db_password="{"example" * 5}"'), [])
+        self.assertEqual(kinds("app.py", 'TEMP_PASSWORD="$(openssl rand -base64 32)"'), [])
+        self.assertEqual(
+            kinds("app.py", 'PASSWORD_RULES="Use 12 characters and a number today"'),
+            [],
+        )
         self.assertEqual(
             kinds("app.py", "db_password=12345678-1234-4abc-8def-123456789abc"),
             [],

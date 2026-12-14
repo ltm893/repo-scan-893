@@ -270,7 +270,7 @@ class HistoryScanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=scratch) as tmp:
             root = Path(tmp)
             git(root, "init", "-b", "main")
-            (root / "settings.py").write_text(f"db_password={secret}\n", encoding="utf-8")
+            (root / "settings.py").write_text(f'db_password="{secret}"\n', encoding="utf-8")
             git(root, "add", "settings.py")
             git(root, "commit", "-m", "add password")
             introduced = rev_parse(root)

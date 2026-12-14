@@ -396,14 +396,24 @@ def _aws_account_id(line: str) -> bool:
     return False
 
 
+def _quoted_regions(line: str):
+    for match in re.finditer(r'"([^"\\]*)"|\'([^\'\\]*)\'', line):
+        inner = match.group(1) if match.group(1) is not None else match.group(2)
+        yield inner
+
+
 def _aws_arn(line: str) -> bool:
-    for match in _ARN.finditer(line):
-        arn = match.group(0)
-        if "example" in arn.lower():
+    """A quoted ARN whose account field is 12 digits. Templates are allowed."""
+    for inner in _quoted_regions(line):
+        if "example" in inner.lower():
             continue
-        if match.group(4) in _PLACEHOLDER_ACCOUNTS:
-            continue
-        return True
+        for match in _ARN.finditer(inner):
+            account = match.group(4)
+            if not re.fullmatch(r"\d{12}", account):
+                continue
+            if account in _PLACEHOLDER_ACCOUNTS:
+                continue
+            return True
     return False
 
 
@@ -430,6 +440,14 @@ def _oci_par_url(line: str) -> bool:
 def _assignments(line: str):
     for match in _ASSIGNMENT_PAIR.finditer(line):
         value = next(group for group in match.group(2, 3, 4) if group is not None)
+        yield match.group(1), value.strip().rstrip(",;")
+
+
+def _quoted_assignments(line: str):
+    for match in _ASSIGNMENT_PAIR.finditer(line):
+        if match.group(2) is None and match.group(3) is None:
+            continue
+        value = match.group(2) if match.group(2) is not None else match.group(3)
         yield match.group(1), value.strip().rstrip(",;")
 
 
@@ -488,6 +506,14 @@ def _is_lockfile(path: str) -> bool:
     return name.endswith(".lock") or name in _LOCKFILES
 
 
+def _is_git_config(path: str) -> bool:
+    full = _posix_path(path)
+    name = full.rsplit("/", 1)[-1]
+    if name in {".gitconfig", "gitconfig"}:
+        return True
+    return full == ".config/git/config" or full.endswith("/.config/git/config")
+
+
 def _shannon_entropy(value: str) -> float:
     length = len(value)
     if length == 0:
@@ -498,16 +524,23 @@ def _shannon_entropy(value: str) -> float:
     return -sum((count / length) * math.log2(count / length) for count in counts.values())
 
 
+def _entropy_substitution(value: str) -> bool:
+    return "$(" in value or "${" in value or "`" in value
+
+
 def _high_entropy_secret(path: str, line: str) -> bool:
-    """Last check. A line that already has a kind is not also called random."""
+    """Last check. Only a quoted literal can be a random secret."""
     if _is_lockfile(path):
         return False
-    for name, value in _assignments(line):
+    for name, value in _quoted_assignments(line):
         if not _entropy_name(name) or _UUID.fullmatch(value):
+            continue
+        if _entropy_substitution(value):
             continue
         if len(value) < 20 or not _looks_like_real_secret(value):
             continue
-        if _shannon_entropy(value) >= 4:
+        minimum = 4.5 if " " in value else 4.0
+        if _shannon_entropy(value) >= minimum:
             return True
     return False
 
@@ -563,7 +596,7 @@ def classify_added_line(path: str, line: str) -> list[str]:
         kinds.append("database_uri")
     if _STRIPE_LIVE.search(line):
         kinds.append("stripe_secret_key")
-    if _personal_email(line):
+    if _personal_email(line) and not _is_git_config(path):
         kinds.append("personal_email")
     if working_pin(line):
         kinds.append("pin_credential")
