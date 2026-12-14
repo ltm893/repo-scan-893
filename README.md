@@ -2,6 +2,8 @@
 
 Performs scheduled scans of public GitHub repositories for sensitive info and sends an email with its findings.
 
+Built with an AWS administrator account.
+
 ## Repositories
 
 The repositories are for apps hosted in AWS and OCI.
@@ -87,7 +89,7 @@ again after the subscription is confirmed.
 The function publishes only when there is a match or a repository could not be
 scanned.
 
-`REMEDIATIONS` in `src/config.py` records a finding that remains reachable from a branch while GitHub finishes removing it. Each record is the repository, commit, path, kind, and remediation. Both branches that reach that commit show the same remediation. Set the GitHub ticket number with `python3 record_ticket.py <number>`. The demo asks for that same number before it sends the email.
+`REMEDIATIONS` in `src/config.py` records a finding that remains reachable from a branch while GitHub finishes removing it. Each record is the repository, commit, path, kind, and remediation. Both branches that reach that commit show the same remediation. Set a GitHub ticket number with `python3 record_ticket.py <number>`. The number is stored in the stack's private `state.json` object, keyed by repository, commit, path, and kind. It is not written into this repository. The demo shows each issue and asks for a ticket number. Press Enter for `none` to leave that issue without a ticket. It does not ask when no issues were found.
 
 ## Deploy
 

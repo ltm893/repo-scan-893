@@ -1,8 +1,6 @@
 """Record the GitHub ticket number used on remediated findings."""
 
-import re
 import sys
-from pathlib import Path
 
 
 def read_ticket(argv: list[str], usage: str) -> str:
@@ -15,27 +13,48 @@ def read_ticket(argv: list[str], usage: str) -> str:
     raise SystemExit(usage)
 
 
-def save_github_ticket(ticket: str, path: Path | None = None) -> str:
+def save_github_ticket(ticket: str) -> str:
+    """Store this ticket on every configured remediation. The number is not written into git."""
+    from config import REMEDIATIONS
+    from state import save_issue_ticket
+
     cleaned = ticket.strip()
     if not cleaned.isdigit():
         raise ValueError("GitHub ticket must be a number")
-    import config
-
-    target = Path(config.__file__) if path is None else Path(path)
-    text = target.read_text(encoding="utf-8")
-    updated, count = re.subn(
-        r'^(GITHUB_TICKET = )"[^"]*"$',
-        rf'\1"{cleaned}"',
-        text,
-        count=1,
-        flags=re.M,
-    )
-    if count != 1:
-        raise ValueError("GITHUB_TICKET was not found")
-    target.write_text(updated, encoding="utf-8")
-    if target.resolve() == Path(config.__file__).resolve():
-        config.GITHUB_TICKET = cleaned
+    for repository, commit, path, kind, _remediation, _ticket in REMEDIATIONS:
+        save_issue_ticket(repository, commit, path, kind, cleaned)
     return cleaned
+
+
+def issue_key(finding: dict) -> tuple:
+    return (
+        finding.get("repository", ""),
+        str(finding.get("commit", "")).lower(),
+        finding.get("path", ""),
+        finding.get("kind", ""),
+    )
+
+
+def normalize_ticket(entered: str):
+    """A ticket number, or '' when the answer is none. Anything else is invalid."""
+    cleaned = entered.strip()
+    if cleaned == "" or cleaned.lower() == "none":
+        return ""
+    if cleaned.isdigit():
+        return cleaned
+    return None
+
+
+def apply_issue_tickets(findings: list[dict], tickets: dict) -> None:
+    """Set githubTicket from the answer for that issue. none clears it."""
+    for finding in findings:
+        key = issue_key(finding)
+        if key not in tickets:
+            continue
+        if tickets[key]:
+            finding["githubTicket"] = tickets[key]
+        else:
+            finding.pop("githubTicket", None)
 
 
 def recorded_message(ticket: str) -> str:

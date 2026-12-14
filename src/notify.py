@@ -15,23 +15,38 @@ NOTE = (
 MAX_FINDINGS = 100
 
 
+def _stored_ticket(repository: str, commit: str, path: str, kind: str) -> str:
+    if not os.environ.get("STATE_BUCKET", "").strip():
+        return ""
+    from state import ticket_for
+
+    return ticket_for(repository, commit, path, kind)
+
+
 def attach_remediation(finding: dict) -> dict:
-    """Add remediation and githubTicket when this finding is listed in config."""
+    """Add remediation and githubTicket when this finding is listed in config or state."""
     from config import GITHUB_TICKET, REMEDIATIONS
 
+    repository = finding.get("repository", "")
     commit = str(finding.get("commit", "")).lower()
-    for repository, recorded_commit, path, kind, remediation, ticket in REMEDIATIONS:
+    path = finding.get("path", "")
+    kind = finding.get("kind", "")
+    for recorded_repository, recorded_commit, recorded_path, recorded_kind, remediation, ticket in REMEDIATIONS:
         if (
-            finding.get("repository") == repository
+            repository == recorded_repository
             and commit == recorded_commit.lower()
-            and finding.get("path") == path
-            and finding.get("kind") == kind
+            and path == recorded_path
+            and kind == recorded_kind
         ):
             finding["remediation"] = remediation
             chosen = str(ticket).strip() or str(GITHUB_TICKET).strip()
             if chosen:
                 finding["githubTicket"] = chosen
             break
+    if not finding.get("githubTicket"):
+        stored = _stored_ticket(repository, commit, path, kind)
+        if stored:
+            finding["githubTicket"] = stored
     return finding
 
 

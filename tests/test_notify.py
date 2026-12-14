@@ -1,7 +1,6 @@
 import json
-import re
+import os
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -104,23 +103,85 @@ class NotifyTests(unittest.TestCase):
             message = build_message([finding], [])
         self.assertEqual(message["findings"][0]["githubTicket"], "48211")
 
-    def test_save_github_ticket_writes_the_number(self):
-        from remediation import save_github_ticket
-        import config
+    def test_stored_ticket_fills_a_blank_record(self):
+        commit = "d" * 40
+        record = (
+            "calendar-893",
+            commit,
+            "notes.txt",
+            "aws_access_key_id",
+            "Opened a GitHub ticket.",
+            "",
+        )
+        finding = {
+            "repository": "calendar-893",
+            "branch": "dev",
+            "commit": commit,
+            "path": "notes.txt",
+            "kind": "aws_access_key_id",
+        }
+        with patch("config.REMEDIATIONS", (record,)), patch("config.GITHUB_TICKET", ""), patch.dict(
+            os.environ, {"STATE_BUCKET": "state-bucket"}
+        ), patch("state.ticket_for", return_value="77"):
+            message = build_message([finding], [])
+        self.assertEqual(message["findings"][0]["githubTicket"], "77")
+        self.assertNotIn("state-bucket", json.dumps(message))
 
-        before = config.GITHUB_TICKET
-        scratch = Path(__file__).resolve().parents[1] / ".tmp-tests"
-        scratch.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=scratch) as tmp:
-            path = Path(tmp) / "config.py"
-            path.write_text('GITHUB_TICKET = ""\n', encoding="utf-8")
-            self.assertEqual(save_github_ticket("48211", path), "48211")
-            self.assertEqual(path.read_text(encoding="utf-8"), 'GITHUB_TICKET = "48211"\n')
+    def test_record_ticket_stores_each_configured_remediation(self):
+        from remediation import save_github_ticket
+
+        with patch("state.save_issue_ticket") as save:
+            self.assertEqual(save_github_ticket("48211"), "48211")
+        self.assertGreaterEqual(save.call_count, 1)
+        repository, commit, path, kind, ticket = save.call_args.args
+        self.assertEqual(repository, "cognito-s3-stack-893")
+        self.assertEqual(commit, "400fc92578fac5c790caec2018f7e83382cfb92f")
+        self.assertEqual(path, "CONTEXT.md")
+        self.assertEqual(kind, "cognito_user_pool_id")
+        self.assertEqual(ticket, "48211")
+        with patch("state.save_issue_ticket") as save:
             with self.assertRaises(ValueError):
-                save_github_ticket("ticket-48211", path)
-        self.assertEqual(config.GITHUB_TICKET, before)
+                save_github_ticket("ticket-48211")
+        save.assert_not_called()
         text = (Path(__file__).resolve().parents[1] / "src" / "config.py").read_text(encoding="utf-8")
-        self.assertEqual(len(re.findall(r'^GITHUB_TICKET = "[^"]*"$', text, re.M)), 1)
+        self.assertRegex(text, r'(?m)^GITHUB_TICKET = ""$')
+
+    def test_none_clears_a_ticket_and_a_number_sets_one(self):
+        from remediation import apply_issue_tickets, issue_key, normalize_ticket
+
+        first = {
+            "repository": "cognito-s3-stack-893",
+            "branch": "dev",
+            "commit": "400fc92578fac5c790caec2018f7e83382cfb92f",
+            "path": "CONTEXT.md",
+            "kind": "cognito_user_pool_id",
+            "githubTicket": "55",
+        }
+        second = {
+            "repository": "cognito-s3-stack-893",
+            "branch": "main",
+            "commit": "400fc92578fac5c790caec2018f7e83382cfb92f",
+            "path": "CONTEXT.md",
+            "kind": "cognito_user_pool_id",
+            "githubTicket": "55",
+        }
+        other = {
+            "repository": "calendar-893",
+            "branch": "dev",
+            "commit": "c" * 40,
+            "path": "notes.txt",
+            "kind": "aws_access_key_id",
+        }
+        self.assertEqual(normalize_ticket(""), "")
+        self.assertEqual(normalize_ticket(" none "), "")
+        self.assertEqual(normalize_ticket("48211"), "48211")
+        self.assertIsNone(normalize_ticket("ticket"))
+        apply_issue_tickets([first, second, other], {issue_key(first): ""})
+        self.assertNotIn("githubTicket", first)
+        self.assertNotIn("githubTicket", second)
+        self.assertNotIn("githubTicket", other)
+        apply_issue_tickets([other], {issue_key(other): "48211"})
+        self.assertEqual(other["githubTicket"], "48211")
 
     def test_redact_removes_credential_shaped_text(self):
         access_key = "AKIA" + ("FAKE" * 4)

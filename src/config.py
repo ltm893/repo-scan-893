@@ -30,13 +30,13 @@ EXCLUDED_EMAILS = (
     ("testuser@forktest2.com", "testing"),
 )
 
-# Set with: python3 record_ticket.py <number>
-# The demo asks for this same number before it sends the email.
+# Optional ticket baked into this file. Leave this blank.
+# Recorded tickets live in the stack's private state.json object.
 GITHUB_TICKET = ""
 
 # (repository, commit, path, kind, remediation, github_ticket)
 # Shown on every branch that can still reach the commit.
-# A blank github_ticket uses GITHUB_TICKET.
+# A blank github_ticket uses GITHUB_TICKET, then the S3 state object.
 REMEDIATIONS = (
     (
         "cognito-s3-stack-893",

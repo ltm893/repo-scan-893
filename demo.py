@@ -15,8 +15,9 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from config import REPOSITORIES
 from notify import build_message
-from remediation import read_ticket, recorded_message, save_github_ticket
+from remediation import apply_issue_tickets, issue_key, normalize_ticket
 from scan import ScanFailure, scan_git_dir, scan_repository
+from state import StateUnavailable, clear_issue_ticket, resolve_bucket, save_issue_ticket
 
 REPO_URL = "https://github.com/ltm893/repo-scan-893"
 SKIPPED = "cloud-store-893"
@@ -36,9 +37,92 @@ def readme_between(start: str, end: str) -> str:
     return text[start_at:end_at].strip()
 
 
+def _ease_out(t: float) -> float:
+    """Fast at the start, then a little drag as the line finishes."""
+    return 1 - (1 - t) ** 3
+
+
+def _terminal_width() -> int:
+    columns = shutil.get_terminal_size(fallback=(72, 24)).columns
+    return max(20, columns - 1)
+
+
+def _drag_trail(solid: int, tip: int) -> str:
+    shades = "░▒▓"
+    span = tip - solid
+    if span <= 0:
+        return ""
+    trail = []
+    for index in range(span):
+        rank = index / max(span - 1, 1)
+        trail.append(shades[min(2, int((1 - rank) * 2.99))])
+    return "".join(trail)
+
+
+def draw_line(width: int) -> None:
+    """Draw one rule from left to right. The tail lags behind the front."""
+    frames = 36
+    lead = 0.0
+    follow = 0.0
+    for frame in range(1, frames + 1):
+        t = frame / frames
+        lead = _ease_out(t) * width
+        follow += (lead - follow) * (0.22 + 0.78 * t * t)
+        if frame == frames:
+            lead = follow = float(width)
+        solid = int(follow)
+        tip = min(width, max(solid, int(lead)))
+        row = ("█" * solid + _drag_trail(solid, tip))[:width].ljust(width)
+        sys.stdout.write("\r" + row)
+        sys.stdout.flush()
+        time.sleep(0.01 + 0.012 * t)
+    sys.stdout.write("\n")
+    sys.stdout.flush()
+
+
+def reveal_line(text: str, columns: int) -> None:
+    """Reveal one row from left to right, with the newest characters dragging."""
+    if text == "":
+        print()
+        return
+    if len(text) > columns:
+        print(text)
+        return
+    frames = 14
+    lead = 0.0
+    follow = 0.0
+    width = len(text)
+    for frame in range(1, frames + 1):
+        t = frame / frames
+        lead = _ease_out(t) * width
+        follow += (lead - follow) * (0.28 + 0.72 * t * t)
+        if frame == frames:
+            lead = follow = float(width)
+        solid_at = int(follow)
+        tip = min(width, max(solid_at, int(lead)))
+        shown = text[:solid_at] + "\033[2m" + text[solid_at:tip] + "\033[0m"
+        sys.stdout.write("\r" + shown + " " * (width - tip))
+        sys.stdout.flush()
+        time.sleep(0.008 + 0.01 * t)
+    sys.stdout.write("\r" + text + "\n")
+    sys.stdout.flush()
+
+
 def show_section(text: str) -> None:
     print("\033[2J\033[H", end="", flush=True)
-    print(text, flush=True)
+    if not sys.stdout.isatty():
+        print(text, flush=True)
+        return
+    sys.stdout.write("\033[?25l")
+    sys.stdout.flush()
+    try:
+        columns = _terminal_width()
+        draw_line(columns)
+        for line in text.splitlines():
+            reveal_line(line, columns)
+    finally:
+        sys.stdout.write("\033[?25h")
+        sys.stdout.flush()
 
 
 def print_table(rows: list[dict], columns: list[str]) -> None:
@@ -191,6 +275,64 @@ def send_email(subject: str, body: str) -> None:
         raise RuntimeError(detail.strip())
 
 
+def _issue_groups(findings: list[dict]) -> list[tuple]:
+    groups = []
+    index_by_key = {}
+    for finding in findings:
+        key = issue_key(finding)
+        if key not in index_by_key:
+            index_by_key[key] = len(groups)
+            groups.append((key, []))
+        groups[index_by_key[key]][1].append(finding)
+    return groups
+
+
+def prompt_for_issue_tickets(findings: list[dict]) -> dict:
+    """Ask for a ticket per issue. No prompt when nothing was found. 'none' leaves it blank."""
+    if not findings:
+        print("No issues found.")
+        return {}
+    if not sys.stdin.isatty():
+        raise SystemExit("Run the demo in a terminal to enter a ticket for each issue.")
+    print("Enter a GitHub ticket number for each issue. Press Enter for none.")
+    print("A configured remediation can also be recorded with: python3 record_ticket.py <number>")
+    print()
+    tickets = {}
+    for number, (key, rows) in enumerate(_issue_groups(findings), start=1):
+        repository, commit, path, kind = key
+        branches = ", ".join(dict.fromkeys(row.get("branch", "") for row in rows))
+        remediation = next((row.get("remediation", "") for row in rows if row.get("remediation")), "")
+        print(f"Issue {number}")
+        print(f"repository: {repository}")
+        print(f"branches: {branches}")
+        print(f"commit: {commit}")
+        print(f"path: {path}")
+        print(f"kind: {kind}")
+        if remediation:
+            print(f"remediation: {remediation}")
+        while True:
+            entered = normalize_ticket(input("GitHub ticket number [none]: "))
+            if entered is not None:
+                break
+            print("Enter a ticket number, or press Enter for none.")
+        tickets[key] = entered
+        try:
+            if entered:
+                save_issue_ticket(repository, commit, path, kind, entered)
+                print(f"Recorded GitHub ticket {entered}.")
+            else:
+                clear_issue_ticket(repository, commit, path, kind)
+                print("No ticket for this issue.")
+        except StateUnavailable as exc:
+            if entered:
+                raise SystemExit(str(exc)) from exc
+            print("No ticket for this issue.")
+        except RuntimeError as exc:
+            raise SystemExit(str(exc)) from exc
+        print()
+    return tickets
+
+
 def main() -> None:
     show_section(SECTION_1)
     time.sleep(5)
@@ -199,6 +341,10 @@ def main() -> None:
     show_section(readme_between("## What is flagged", "## Notification"))
     time.sleep(10)
     show_section("Scanning")
+    try:
+        resolve_bucket()
+    except StateUnavailable:
+        print("Ticket state bucket is not in the stack yet. Tickets already stored will not be shown.")
     hidden = []
     base = ROOT / ".tmp-tests" / "demo-fixtures"
     shutil.rmtree(base, ignore_errors=True)
@@ -234,17 +380,10 @@ def main() -> None:
                 print(f"[{index}/{len(names)}] {name}: {len(found)} match(es)")
 
         print()
-        print("Record the GitHub ticket for the commit that stays in history.")
-        print("Outside this demo: python3 record_ticket.py <number>")
-        print()
-        ticket = read_ticket(sys.argv, "Usage: python3 demo.py [github-ticket]")
-        try:
-            print(recorded_message(save_github_ticket(ticket)))
-        except ValueError as exc:
-            raise SystemExit(str(exc)) from exc
-        print()
+        tickets = prompt_for_issue_tickets(findings)
 
         message = build_message(findings, failures)
+        apply_issue_tickets(message["findings"], tickets)
         body = json.dumps(message, indent=2, sort_keys=True)
         for secret in hidden:
             if secret in body:

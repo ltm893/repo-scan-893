@@ -2,7 +2,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >
   Daily scan of configured public GitHub repositories. The function clones
   each repository, reads every branch, and publishes match locations to SNS.
-  Secret values are not stored. No database.
+  Secret values are not stored. Ticket numbers are one object in a private
+  bucket. No database.
 
 Parameters:
   DeployFunction:
@@ -144,6 +145,64 @@ Resources:
                 Effect: Allow
                 Action: sqs:SendMessage
                 Resource: !GetAtt DeadLetterQueue.Arn
+              - Sid: ReadWriteTicketState
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub "${StateBucket.Arn}/state.json"
+
+  StateBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_18
+            comment: One small state object. A separate access-log bucket is a production control.
+          - id: CKV_AWS_21
+            comment: Ticket numbers are overwritten in place. Older copies are not needed.
+          - id: CKV_AWS_144
+            comment: The scanner runs in one region. Replication is a production control.
+          - id: CKV_AWS_145
+            comment: Ticket numbers use AES256. A customer-managed key is unnecessary for this object.
+          - id: CKV2_AWS_61
+            comment: The state object must be kept. A lifecycle rule would delete it.
+          - id: CKV2_AWS_62
+            comment: Nothing consumes bucket notifications.
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+
+  StateBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StateBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt StateBucket.Arn
+              - !Sub "${StateBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
 
   DeadLetterQueue:
     Type: AWS::SQS::Queue
@@ -160,7 +219,7 @@ Resources:
           - id: CKV_AWS_117
             comment: No database. A VPC would need a NAT gateway before the function could reach GitHub.
           - id: CKV_AWS_173
-            comment: Environment variables are a topic ARN and a secret name. Lambda encrypts them with the AWS-managed key.
+            comment: Environment variables are a topic ARN, a bucket name, and a secret name. Lambda encrypts them with the AWS-managed key.
     Condition: HasFunction
     DependsOn: LogGroup
     Properties:
@@ -182,6 +241,7 @@ Resources:
         Variables:
           GITHUB_TOKEN_SECRET_ID: repo-scan-893/github-token
           SNS_TOPIC_ARN: !Ref Topic
+          STATE_BUCKET: !Ref StateBucket
       LoggingConfig:
         LogGroup: !Ref LogGroup
 
@@ -212,6 +272,8 @@ Outputs:
     Value: !GetAtt Repository.RepositoryUri
   TopicArn:
     Value: !Ref Topic
+  StateBucket:
+    Value: !Ref StateBucket
   FunctionName:
     Condition: HasFunction
     Value: !Ref Function
