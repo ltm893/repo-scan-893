@@ -1,17 +1,10 @@
 # repo-scan-893
 
-Scheduled scan of public GitHub repositories owned by `ltm893`. Those
-repositories use AWS and OCI, and the checks follow that: access keys, Cognito,
-Amplify, and ARNs on the AWS side, and OCIDs, fingerprints, auth tokens, and
-wallet files on the OCI side. A container Lambda clones each repository into
-`/tmp`, reads every branch, and publishes match locations to Amazon SNS. The
-message names the repository, branch, commit, path, and kind of match. It does
-not include the secret value.
-
-EventBridge runs the scan once a day. Public clones do not use a token. There
-is no database and no login page.
+Performs scheduled scans of public GitHub repositories for sensitive info and sends an email with its findings.
 
 ## Repositories
+
+The repositories are for apps hosted in AWS and OCI.
 
 `calendar-893`, `cloud-store-893`, `cognito-s3-stack-893`, `dropbox-893`,
 `LetterToDictionary`, `mileage-expense-tracker-893`, `music-player-893`,
@@ -21,55 +14,51 @@ Forks owned by other accounts are not listed or cloned. A commit that is
 reachable only by an old SHA is not scanned and is not deleted. Removing that
 kind of commit is outside what this function can do.
 
+## Components
+
+- **Lambda** clones each repository into `/tmp` and reads every branch. Public clones do not use a token.
+- **EventBridge** runs the scan once a day.
+- **Amazon SNS** emails the repository, branch, commit, path, and kind. The message does not include the secret value.
+- **Amazon ECR** stores the function image.
+
+There is no database and no login page.
+
 ## What is flagged
 
-- AWS access key IDs (`AKIA` / `ASIA`) and PEM private keys
-- A committed `.env` file, or a real password or token in an example env file
-- A Cognito user pool id or identity pool id
-- A full OCID (`ocid1.` with a long tail). Values that end in `.example` are allowed
-- A personal email address in tracked file content. An address in `.gitconfig`, `gitconfig`, or `.config/git/config` is allowed
-- The PIN `8930` when it is shown as a working credential. It is allowed where the code or docs say that `8930` is rejected, including `lib/login-pins.js`
+The kind names are built in `src/config.py` (`KINDS`). The check for each kind is built in `src/matchers.py`. The message does not include the matched text.
 
-### Wave 1: filenames
+| Wave | Kind | What is flagged | Allowed |
+| --- | --- | --- | --- |
+| | `aws_access_key_id` | An `AKIA` or `ASIA` access key id | |
+| | `private_key` | A PEM private-key header | |
+| | `committed_env_file` | A committed `.env` file | Example env files |
+| | `env_example_secret` | A real password or token in an example env file | Placeholders |
+| | `cognito_user_pool_id` | A Cognito user pool id | |
+| | `cognito_identity_pool_id` | A Cognito identity pool id | |
+| | `ocid` | A full OCID | Values that end in `.example` |
+| | `personal_email` | A personal email in tracked file content | `.gitconfig`, `gitconfig`, and `.config/git/config` |
+| | `pin_credential` | PIN `8930` shown as a working credential | Lines that say `8930` is rejected, including `lib/login-pins.js` |
+| 1 | `aws_shared_credentials` | `.aws/credentials` or `.aws/config`, even when empty | |
+| 1 | `oci_config_file` | `.oci/config`, even when empty | |
+| 1 | `terraform_state` | A name ending in `.tfstate` or `.tfstate.backup` | Names ending in `.example` |
+| 1 | `database_wallet` | `wallet.zip`, `cwallet.sso`, `ewallet.p12`, or `tnsnames.ora` | |
+| 1 | `private_key_file` | `id_rsa`, `id_ed25519`, `id_ecdsa`, `.pem`, `.ppk`, or `.p8` | `id_rsa.pub` |
+| 2 | `aws_secret_access_key` | Named `aws_secret_access_key`, or a 40-character value on the same line as an access key id | A 40-character string on its own |
+| 2 | `aws_session_token` | An `aws_session_token` of at least 20 characters | Placeholders |
+| 2 | `aws_account_id` | 12 digits next to an account-id label, or the account field inside an ARN | A bare number, `000000000000`, and `123456789012` |
+| 2 | `aws_arn` | A quoted `arn:aws`, `arn:aws-us-gov`, or `arn:aws-cn` value with a 12-digit account | Template accounts, empty accounts, `example`, and the accounts above |
+| 2 | `presigned_s3_url` | A line with both `X-Amz-Credential` and `X-Amz-Signature` | |
+| 2 | `oci_fingerprint` | 16 colon-separated hex pairs | All zeros and all `f` |
+| 2 | `oci_par_url` | A pre-authenticated URL whose `/p/` token is at least 40 characters | A token that is only `example` |
+| 2 | `github_token` | `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, or `github_pat_` plus at least 16 characters | |
+| 2 | `database_uri` | A `postgres`, `mysql`, `mongodb`, or `oracle` URL with a real password | A URL without a real password |
+| 2 | `stripe_secret_key` | `sk_live_` or `rk_live_` | `sk_test_` |
+| 3 | `cognito_client_secret` | A name containing `cognito` and `client_secret` with a real-looking value | Pool ids, which stay their own kinds |
+| 3 | `amplify_secret` | An API key or client secret inside `amplifyconfiguration.json` or `aws-exports.js` | The file itself and public endpoints |
+| 3 | `oci_auth_token` | `AUTH_TOKEN`, `OCI_AUTH_TOKEN`, `CUSTOMER_SECRET_KEY`, or an OCIR password | Placeholders and values ending in `.example` |
+| 4 | `high_entropy_secret` | A quoted value on a `password`, `secret`, `token`, `api_key`, `bearer`, or `passphrase` name, at least 20 characters, after the other checks. Entropy is at least 4 bits per character, or 4.5 when the value contains spaces | Shell substitutions, UUIDs, placeholders, lockfiles, and a line that already matched |
 
-These paths are flagged from the diff header, including when the file is empty:
-
-- `.aws/credentials` and `.aws/config`
-- `.oci/config`
-- Terraform state: a name ending in `.tfstate` or `.tfstate.backup`, unless it ends in `.example`
-- Database wallet files: `wallet.zip`, `cwallet.sso`, `ewallet.p12`, `tnsnames.ora`
-- Private-key filenames: `id_rsa`, `id_ed25519`, `id_ecdsa`, and names ending in `.pem`, `.ppk`, or `.p8` (including `oci_api_key.pem`). `id_rsa.pub` is allowed
-
-A `BEGIN PRIVATE KEY` header in another file is still reported as a private key. Binary files are skipped except for those filenames. `node_modules` and `vendor` are skipped.
-
-### Wave 2: structured values
-
-These are flagged from an added line. The matched text is not published.
-
-- An AWS secret access key assigned to `aws_secret_access_key`, or a 40-character value on the same line as an access key id. A 40-character string on its own is allowed
-- An `aws_session_token` whose value is at least 20 characters and is not a placeholder
-- A 12-digit account id next to an account-id label, or the account field inside an ARN. A bare 12-digit number, `000000000000`, and the documentation account `123456789012` are allowed
-- A quoted `arn:aws`, `arn:aws-us-gov`, or `arn:aws-cn` value whose account field is 12 digits. Template accounts, empty accounts, names containing `example`, and the accounts above are allowed
-- A pre-signed S3 URL that has both `X-Amz-Credential` and `X-Amz-Signature` on the same line
-- An OCI API key fingerprint of 16 colon-separated hex pairs. All zeros and all `f` are allowed
-- An object-storage pre-authenticated URL whose `/p/` token is at least 40 characters. A token that is only `example` is allowed
-- A GitHub token prefix (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, or `github_pat_`) followed by at least 16 characters
-- A `postgres`, `postgresql`, `mysql`, `mongodb`, `mongodb+srv`, or `oracle` URL that includes a real password
-- A live Stripe secret key (`sk_live_` or `rk_live_`). `sk_test_` is allowed
-
-### Wave 3: named values
-
-These are flagged from an assignment. The matched text is not published.
-
-- A Cognito client secret in any file: the name contains both `cognito` and `client_secret`, and the value looks real. User pool ids and identity pool ids stay their own kinds
-- An API key or client secret inside `amplifyconfiguration.json` or `aws-exports.js`. The file itself is allowed, and public Amplify endpoints are allowed
-- An OCI `AUTH_TOKEN`, `OCI_AUTH_TOKEN`, `CUSTOMER_SECRET_KEY`, or OCIR password. Placeholders and values ending in `.example` are allowed
-
-### Wave 4: entropy
-
-This runs after the other checks. A line that already matched is not flagged again. The matched text is not published.
-
-- A quoted value assigned to a name containing `password`, `secret`, `token`, `api_key`, `bearer`, or `passphrase`, when it is at least 20 characters. Entropy must be at least 4 bits per character, or 4.5 when the value contains spaces. Shell substitutions, UUIDs, placeholders, and lockfiles are allowed. An OCI key passphrase is included when the name says `passphrase`
+Wave 1 reads the filename, including when the file is empty. A private-key header in another file is still `private_key`. Binary files are skipped except for those filenames. `node_modules` and `vendor` are skipped.
 
 ## Notification
 
@@ -97,13 +86,6 @@ again after the subscription is confirmed.
 
 The function publishes only when there is a match or a repository could not be
 scanned.
-
-## Private repositories later
-
-Leave the token out of this repository and out of the image. Store it in
-Secrets Manager under `repo-scan-893/github-token` as either a raw token or
-`{"token":"..."}`. The function reads that secret only if a clone is private.
-The secret is not created here.
 
 ## Deploy
 
