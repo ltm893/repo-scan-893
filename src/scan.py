@@ -17,6 +17,7 @@ from pathlib import Path
 
 from config import KINDS, OWNER, REPOSITORIES, TOKEN_SECRET_ID
 from matchers import classify_added_line, excluded_path, filename_kinds, is_committed_env
+from notify import attach_remediation
 from redact import redact
 
 logger = logging.getLogger()
@@ -195,13 +196,15 @@ def _emit(findings, emitted, repository, branch, commit, path, kind) -> None:
         return
     emitted.add(key)
     findings.append(
-        {
-            "repository": repository,
-            "branch": branch,
-            "commit": commit,
-            "path": path,
-            "kind": kind,
-        }
+        attach_remediation(
+            {
+                "repository": repository,
+                "branch": branch,
+                "commit": commit,
+                "path": path,
+                "kind": kind,
+            }
+        )
     )
 
 

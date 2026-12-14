@@ -30,6 +30,24 @@ EXCLUDED_EMAILS = (
     ("testuser@forktest2.com", "testing"),
 )
 
+# Set with: python3 record_ticket.py <number>
+# The demo asks for this same number before it sends the email.
+GITHUB_TICKET = ""
+
+# (repository, commit, path, kind, remediation, github_ticket)
+# Shown on every branch that can still reach the commit.
+# A blank github_ticket uses GITHUB_TICKET.
+REMEDIATIONS = (
+    (
+        "cognito-s3-stack-893",
+        "400fc92578fac5c790caec2018f7e83382cfb92f",
+        "CONTEXT.md",
+        "cognito_user_pool_id",
+        "Opened a GitHub ticket to purge this commit. The branches were not force-pushed.",
+        "",
+    ),
+)
+
 KINDS = (
     "aws_access_key_id",
     "aws_secret_access_key",

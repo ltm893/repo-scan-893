@@ -18,7 +18,7 @@ kind of commit is outside what this function can do.
 
 - **Lambda** clones each repository into `/tmp` and reads every branch. Public clones do not use a token.
 - **EventBridge** runs the scan once a day.
-- **Amazon SNS** emails the repository, branch, commit, path, and kind. The message does not include the secret value.
+- **Amazon SNS** emails the repository, branch, commit, path, and kind. A finding listed in `REMEDIATIONS` in `src/config.py` also includes the remediation and, when set, the GitHub ticket number. The message does not include the secret value.
 - **Amazon ECR** stores the function image.
 
 There is no database and no login page.
@@ -86,6 +86,8 @@ again after the subscription is confirmed.
 
 The function publishes only when there is a match or a repository could not be
 scanned.
+
+`REMEDIATIONS` in `src/config.py` records a finding that remains reachable from a branch while GitHub finishes removing it. Each record is the repository, commit, path, kind, and remediation. Both branches that reach that commit show the same remediation. Set the GitHub ticket number with `python3 record_ticket.py <number>`. The demo asks for that same number before it sends the email.
 
 ## Deploy
 

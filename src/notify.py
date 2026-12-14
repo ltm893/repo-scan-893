@@ -15,8 +15,28 @@ NOTE = (
 MAX_FINDINGS = 100
 
 
+def attach_remediation(finding: dict) -> dict:
+    """Add remediation and githubTicket when this finding is listed in config."""
+    from config import GITHUB_TICKET, REMEDIATIONS
+
+    commit = str(finding.get("commit", "")).lower()
+    for repository, recorded_commit, path, kind, remediation, ticket in REMEDIATIONS:
+        if (
+            finding.get("repository") == repository
+            and commit == recorded_commit.lower()
+            and finding.get("path") == path
+            and finding.get("kind") == kind
+        ):
+            finding["remediation"] = remediation
+            chosen = str(ticket).strip() or str(GITHUB_TICKET).strip()
+            if chosen:
+                finding["githubTicket"] = chosen
+            break
+    return finding
+
+
 def build_message(findings: list[dict], failures: list[dict]) -> dict:
-    shown = findings[:MAX_FINDINGS]
+    shown = [attach_remediation(dict(item)) for item in findings[:MAX_FINDINGS]]
     return {
         "scanner": "repo-scan-893",
         "findingCount": len(findings),
