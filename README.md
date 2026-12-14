@@ -36,7 +36,7 @@ The kind names are built in `src/config.py` (`KINDS`). The check for each kind i
 | `cognito_user_pool_id` | A Cognito user pool id | |
 | `cognito_identity_pool_id` | A Cognito identity pool id | |
 | `ocid` | A full OCID | Values that end in `.example` |
-| `personal_email` | A personal email in tracked file content | `.gitconfig`, `gitconfig`, and `.config/git/config` |
+| `personal_email` | A personal email in tracked file content | Addresses in `EXCLUDED_EMAILS` in `src/config.py` (`repo_owner` or `testing`), plus `.gitconfig`, `gitconfig`, and `.config/git/config` |
 | `pin_credential` | PIN `8930` shown as a working credential | Lines that say `8930` is rejected, including `lib/login-pins.js` |
 | `aws_shared_credentials` | `.aws/credentials` or `.aws/config`, even when empty | |
 | `oci_config_file` | `.oci/config`, even when empty | |
@@ -57,6 +57,8 @@ The kind names are built in `src/config.py` (`KINDS`). The check for each kind i
 | `amplify_secret` | An API key or client secret inside `amplifyconfiguration.json` or `aws-exports.js` | The file itself and public endpoints |
 | `oci_auth_token` | `AUTH_TOKEN`, `OCI_AUTH_TOKEN`, `CUSTOMER_SECRET_KEY`, or an OCIR password | Placeholders and values ending in `.example` |
 | `high_entropy_secret` | A quoted value on a `password`, `secret`, `token`, `api_key`, `bearer`, or `passphrase` name, at least 20 characters, after the other checks. Entropy is at least 4 bits per character, or 4.5 when the value contains spaces | Shell substitutions, UUIDs, placeholders, lockfiles, and a line that already matched |
+
+An address in `EXCLUDED_EMAILS` is not reported in any file, including old commits. `repo_owner` is the repository owner's address. `testing` addresses are being removed from new files and left in history, which is not rewritten.
 
 ## Notification
 

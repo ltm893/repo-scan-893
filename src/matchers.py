@@ -302,10 +302,15 @@ def _ocid(line: str) -> bool:
 
 
 def _personal_email(line: str) -> bool:
+    from config import EXCLUDED_EMAILS
+
+    excluded = {address.strip().lower() for address, _type in EXCLUDED_EMAILS}
     for match in EMAIL.finditer(line):
         local, domain = match.group(1).rsplit("@", 1)
         domain = domain.lower().rstrip(".")
         local = local.lower()
+        if f"{local}@{domain}" in excluded:
+            continue
         if domain.endswith((".example", ".invalid", ".test", ".localhost")):
             continue
         if domain in PLACEHOLDER_DOMAINS or domain in VENDOR_DOMAINS:

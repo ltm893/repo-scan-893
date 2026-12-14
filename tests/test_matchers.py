@@ -2,6 +2,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -78,6 +79,9 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(kinds(".gitconfig", f"email = {address}"), [])
         self.assertEqual(kinds("dotfiles/gitconfig", f"\temail = {address}"), [])
         self.assertEqual(kinds(".config/git/config", address), [])
+        with patch("config.EXCLUDED_EMAILS", ((address, "testing"),)):
+            self.assertEqual(kinds("docs/contact.md", address), [])
+        self.assertEqual(kinds("docs/contact.md", address), ["personal_email"])
         self.assertNotIn(address, json.dumps(kinds("docs/contact.md", address)))
 
     def test_pin_8930_is_allowed_when_rejected(self):

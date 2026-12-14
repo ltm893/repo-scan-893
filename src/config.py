@@ -20,6 +20,16 @@ REPOSITORIES = (
 
 TOKEN_SECRET_ID = "repo-scan-893/github-token"
 
+# (address, type). These are not reported as personal_email.
+# Testing addresses stay in old commits and are being removed from new files.
+# History is not rewritten.
+EXCLUDED_EMAILS = (
+    ("ltm893@icloud.com", "repo_owner"),
+    ("Wenner2026@gmail.com", "testing"),
+    ("other@gmail.com", "testing"),
+    ("testuser@forktest2.com", "testing"),
+)
+
 KINDS = (
     "aws_access_key_id",
     "aws_secret_access_key",
